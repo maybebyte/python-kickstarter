@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Refuse reserved path names (`.git`, `.venv`) in any letter case, paths containing invisible or control characters, and mappings whose names collide on case- or normalization-insensitive filesystems.
+- Verify the adapted workbench `pyproject.toml` by re-parsing it: every edit must match exactly once and the result must equal the intended data, so a template layout change fails closed instead of silently skipping an edit.
+- Let a newer failed verification supersede a return interrupted before any destination write, instead of reviving the older passing state.
+- Record reconciliation in the task when the merged candidate fails verification, so the retained work can still be repaired and re-verified.
+- Remove the temporary file when a return is interrupted before its rename, so it is never left in the destination.
 - Explain source-drift recovery without suggesting return reconciliation can admit a blocked task.
 - Create a private temporary fallback only when TMPDIR is absent, preserving explicit caller values.
 - Separate internal tool caches from valid project/task identifiers without moving retained caches or interpreter bindings.

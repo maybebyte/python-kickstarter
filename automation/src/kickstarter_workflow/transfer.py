@@ -109,7 +109,25 @@ def _reconcile(state: Record, task: Path, runner: Runner) -> tuple[Record, bool]
     copy_inventory(source, task / "baseline", current)
     save(task / "source.json", current)
     state = {**state, "source_sha256": digest((task / "source.json").read_bytes())}
-    updated = verify(state, task, runner.child())
+    try:
+        updated = verify(state, task, runner.child())
+    except (WorkflowError, OSError, ValueError) as error:
+        # The workspace, baseline and source.json already reflect the merge, so the
+        # task record must too; otherwise the retained work could not be loaded to
+        # repair and re-verify it.
+        report = task / ("reconciliation-" + uuid.uuid4().hex + ".diff")
+        _ = report.write_text(diff)
+        save(
+            task / "task.json",
+            {
+                **state,
+                "status": "blocked",
+                "reason": "reconciled candidate failed verification: " + str(error),
+                "reconciliation_diff": str(report),
+                "reconciled": True,
+            },
+        )
+        raise
     if inventory(workspace, plan) != candidate_inventory:
         report = task / ("reconciliation-" + text(updated, "receipt") + ".diff")
         _ = report.write_text(diff)
@@ -179,12 +197,18 @@ def _replace(candidate: Path, destination: Path) -> None:
         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
         candidate.stat().st_mode & 0o777,
     )
-    with os.fdopen(descriptor, "wb") as stream:
-        _ = stream.write(candidate.read_bytes())
-        stream.flush()
-        os.fsync(stream.fileno())
-    temporary.chmod(candidate.stat().st_mode & 0o777)
-    _ = temporary.replace(destination)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            _ = stream.write(candidate.read_bytes())
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.chmod(candidate.stat().st_mode & 0o777)
+        _ = temporary.replace(destination)
+    except BaseException:
+        # An interruption before the rename must not leave a stray file in the
+        # destination, where it would read as source drift on every later verify.
+        temporary.unlink(missing_ok=True)
+        raise
     sync_directory(destination.parent)
 
 
@@ -233,8 +257,13 @@ def return_product(state: Record, request: Record, task: Path, runner: Runner) -
         raise WorkflowError("new projects already occupy their destination; no copy-back operation")
     review = object_value(request, "review")
     path = task / "return.json"
-    if path.exists():
-        journal = load(path)
+    journal: Record | None = load(path) if path.exists() else None
+    if journal is not None and state["status"] != "returning" and not effects(journal):
+        # A newer operation, such as a failed verify, superseded this interrupted
+        # return before it changed the destination. Never revive its older state.
+        _ = path.rename(task / ("return-superseded-" + uuid.uuid4().hex + ".json"))
+        journal = None
+    if journal is not None:
         if journal.get("review") != review:
             raise WorkflowError("interrupted return review differs; explicit decision required")
         state = object_value(journal, "state")

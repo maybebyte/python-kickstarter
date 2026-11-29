@@ -57,6 +57,15 @@ def test_absent_tmpdir_refuses_unsafe_fallback_without_repairing_it(
     else:
         _ = fallback.write_bytes(b"retained")
     before = fallback.lstat()
-    with pytest.raises((WorkflowError, FileExistsError)):
+    # Name each failure exactly: a missing tool also raises WorkflowError, and must
+    # not let this pass without the fallback check having run.
+    expected: dict[str, tuple[type[Exception], str]] = {
+        "shared": (WorkflowError, "owned by this user with mode 0700"),
+        "symlink": (WorkflowError, "symlink traversal refused"),
+        "file": (FileExistsError, "exists"),
+    }
+    error, message = expected[unsafe]
+    with pytest.raises(error, match=message) as raised:
         _ = Runner(default_tools(), tmp_path / "evidence", cache)
+    assert "missing executable tool" not in str(raised.value)
     assert fallback.lstat() == before
