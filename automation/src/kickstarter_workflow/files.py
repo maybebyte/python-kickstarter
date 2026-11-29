@@ -3,6 +3,7 @@
 import os
 import shutil
 import stat
+import unicodedata
 from pathlib import Path, PurePosixPath
 
 from kickstarter_workflow.records import Record, Value, WorkflowError, digest, no_links, text
@@ -23,16 +24,31 @@ IGNORED = frozenset(
 REPORTS = frozenset({".coverage", "coverage.xml", "coverage.json", "requirements-audit.txt"})
 
 
+RESERVED = frozenset({"..", ".git", ".venv"})
+
+
+def portable_key(relative: str) -> str:
+    """Fold a path the way case- and normalization-insensitive filesystems compare it."""
+    return unicodedata.normalize("NFC", relative).casefold()
+
+
 def confined(root: Path, relative: str) -> Path:
-    """Resolve one canonical portable relative path without following links."""
+    """Resolve one canonical portable relative path without following links.
+
+    Reserved names are compared case- and normalization-insensitively, because the
+    default macOS filesystem resolves ``.GIT`` to ``.git``. Control and invisible
+    format characters (for example zero-width joiners) are refused outright, since
+    some filesystems ignore them when comparing names.
+    """
     parsed = PurePosixPath(relative)
     if (
         not relative
+        or relative == "."
         or parsed.is_absolute()
         or str(parsed) != relative
-        or any(part in {"..", ".git", ".venv"} for part in parsed.parts)
+        or any(portable_key(part) in RESERVED for part in parsed.parts)
         or "\\" in relative
-        or any(ord(char) < 32 for char in relative)
+        or any(unicodedata.category(char) in {"Cc", "Cf"} for char in relative)
     ):
         raise WorkflowError("unsafe relative path")
     return no_links(root / relative)
@@ -87,10 +103,15 @@ def mappings(plan: Record) -> list[Record]:
         if not isinstance(item, dict):
             raise WorkflowError("mapping entry must be an object")
         source, target, role = (text(item, key) for key in ("source", "target", "role"))
-        if source in sources or target in targets or role not in {"source", "test", "context"}:
+        source_key, target_key = portable_key(source), portable_key(target)
+        if (
+            source_key in sources
+            or target_key in targets
+            or role not in {"source", "test", "context"}
+        ):
             raise WorkflowError("duplicate mapping or invalid role")
-        sources.add(source)
-        targets.add(target)
+        sources.add(source_key)
+        targets.add(target_key)
         result.append(item)
     if not {"source", "test"}.issubset({text(item, "role") for item in result}):
         raise WorkflowError("product source and maintained tests required")

@@ -74,6 +74,13 @@ def test_unapproved_or_malformed_revisions_never_fall_back(
         "product/\\\\app.py",
         ".git/config",
         "product/app.py\n",
+        ".",
+        ".GIT/config",
+        "product/.Git/hooks/pre-commit",
+        "product/.VENV/bin/python",
+        "product/app\u200b.py",
+        "product/app\x7f.py",
+        "product/app\u202e.py",
     ],
 )
 def test_unsafe_mapping_paths_are_rejected_before_generation(
@@ -86,6 +93,23 @@ def test_unsafe_mapping_paths_are_rejected_before_generation(
     result = Workflow(tmp_path / "state").dispatch("prepare", {**plan, "mapping": mapping})
     assert result["status"] == "blocked", result
     assert "unsafe relative path" in text(result, "reason")
+    assert not (tmp_path / "state/sample/one/workspace").exists()
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("product/app.py", "product/APP.py"), ("product/caf\u00e9.py", "product/cafe\u0301.py")],
+)
+def test_mapping_targets_that_collide_on_insensitive_filesystems_are_rejected(
+    tmp_path: Path, plan: Record, first: str, second: str
+) -> None:
+    mapping: list[Value] = [
+        {"source": "app.py", "target": first, "role": "source"},
+        {"source": "test_app.py", "target": second, "role": "test"},
+    ]
+    result = Workflow(tmp_path / "state").dispatch("prepare", {**plan, "mapping": mapping})
+    assert result["status"] == "blocked", result
+    assert "duplicate mapping" in text(result, "reason")
     assert not (tmp_path / "state/sample/one/workspace").exists()
 
 
