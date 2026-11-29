@@ -110,8 +110,8 @@ def _probe(
             "\n".join(
                 [
                     "#!/bin/sh",
-                    f'printf "%s\\n" "$@" >> "$PROBE_ROOT/{name}.log"',
-                    f'printf "\\n" >> "$PROBE_ROOT/{name}.log"',
+                    f'printf "%s\\n" "$@" >> "${{PROBE_ROOT}}/{name}.log"',
+                    f'printf "\\n" >> "${{PROBE_ROOT}}/{name}.log"',
                     f"exit {status}",
                     "",
                 ]

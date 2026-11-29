@@ -184,7 +184,7 @@ def test_soft_limit_preservation_uses_the_actual_byte_boundary(
     tools = tmp_path / "byte-recorders"
     tools.mkdir()
     _ = (tools / "uvx").write_text(
-        '#!/usr/bin/env bash\nexec "$PROBE_PYTHON" "$PROBE_SOURCE" observe\n'
+        '#!/usr/bin/env bash\nexec "${PROBE_PYTHON}" "${PROBE_SOURCE}" observe\n'
     )
     _ = (tools / "gitleaks").write_text("#!/usr/bin/env bash\nexit 0\n")
     for name in ("uvx", "gitleaks"):

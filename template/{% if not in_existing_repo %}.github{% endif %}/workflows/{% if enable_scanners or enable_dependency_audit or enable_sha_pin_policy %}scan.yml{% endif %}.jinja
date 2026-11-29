@@ -46,9 +46,9 @@ jobs:
           # Include equality below: Bash rounds soft-limit reads down to whole KiB.
           (
               hard_stack=$(ulimit -H -s) || exit;
-              if [[ "$hard_stack" == unlimited ]]; then
+              if [[ "${hard_stack}" == unlimited ]]; then
                   soft_stack=$(ulimit -S -s) || exit;
-                  if [[ "$soft_stack" == unlimited ]] || (( soft_stack >= 1048576 )); then
+                  if [[ "${soft_stack}" == unlimited ]] || (( soft_stack >= 1048576 )); then
                       ulimit -S -s 1048576 || exit;
                   fi;
                   ulimit -H -s 1048576 || exit;
