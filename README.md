@@ -28,6 +28,19 @@ copier copy --trust --data in_existing_repo=true gh:maybebyte/python-kickstarter
 
 This skips `git init` and the hook install, and does not render the root-only files GitHub and Renovate read only at the repository root: `.github/workflows/*.yml`, `.pre-commit-config.yaml`, and `renovate.json`. Recreate them at the root by hand if you want CI, hooks, or Renovate for the subproject (the workflows need a `working-directory`). Without the answer, copying into a subdirectory of a repository aborts rather than silently creating a nested one.
 
+## Lightweight setup
+
+To keep formatting, lint, types, unit tests, and branch coverage without the optional layers:
+
+```bash
+copier copy --trust \
+  --data enable_property_tests=false --data enable_mutation_tests=false \
+  --data enable_policy_tests=false --data enable_scanners=false \
+  --data enable_dependency_audit=false --data enable_renovate=false \
+  --data enable_sha_pin_policy=false --data enable_changelog=false \
+  gh:maybebyte/python-kickstarter ./myproj
+```
+
 ## Toggles
 
 All toggles default to `true` — every guardrail layer ships unless you opt out.
@@ -38,7 +51,7 @@ All toggles default to `true` — every guardrail layer ships unless you opt out
 | `enable_mutation_tests` | mutmut mutation suite (`just mutate`) |
 | `enable_policy_tests` | stdlib policy assertions (`just policy`) |
 | `enable_scanners` | Semgrep + gitleaks scan recipe (`just scan`) |
-| `enable_dependency_audit` | pip-audit recipe (`just audit`) |
+| `enable_dependency_audit` | pip-audit (`just audit`) over locked runtime and development dependencies |
 | `enable_renovate` | Renovate bot config |
 | `enable_sha_pin_policy` | zizmor workflow audit in CI, plus a CI policy test asserting all Action SHAs are pinned — the policy test requires `enable_policy_tests` (only the zizmor audit ships otherwise) |
 | `enable_changelog` | `CHANGELOG.md` plus a PR-only `changelog.yml` check: a PR that touches `src/` or `pyproject.toml` must also add a line to `CHANGELOG.md`, or carry the `skip-changelog` label |

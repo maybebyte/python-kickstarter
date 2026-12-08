@@ -12,7 +12,7 @@ import yaml
 from copier.errors import TaskError
 from plumbum import local
 
-from tests.conftest import RenderFn, git_global_config, run_in
+from tests.conftest import RenderFn, git_global_config, run_in, stub_pip_audit
 
 if TYPE_CHECKING:
     import subprocess
@@ -73,14 +73,6 @@ FULL = {
     "enable_renovate": True,
     "enable_sha_pin_policy": True,
     "enable_changelog": True,
-}
-
-MATRIX = {
-    "minimal": MINIMAL,
-    "full": FULL,
-    "app": {**MINIMAL, "project_type": "application"},
-    "app-full": {**FULL, "project_type": "application"},
-    "curated": {**MINIMAL, "ruff_ruleset": "curated"},
 }
 
 
@@ -255,12 +247,6 @@ def test_control_chars_in_free_text_rejected(
         _ = render({**MINIMAL, field: value}, tmp_path / "out")
 
 
-def test_minimal_lints_clean(render: RenderFn, tmp_path: Path) -> None:
-    project = render(MINIMAL, tmp_path / "out")
-    _ = run_in(project, "uv", "run", "ruff", "check", ".")
-    _ = run_in(project, "uv", "run", "ruff", "format", "--check", ".")
-
-
 def test_punctuationless_description_lints_clean(render: RenderFn, tmp_path: Path) -> None:
     """A description without terminal punctuation must not redden the generated lint gate.
 
@@ -272,24 +258,11 @@ def test_punctuationless_description_lints_clean(render: RenderFn, tmp_path: Pat
     _ = run_in(project, "uv", "run", "ruff", "check", ".")
 
 
-def test_minimal_typechecks(render: RenderFn, tmp_path: Path) -> None:
-    project = render(MINIMAL, tmp_path / "out")
-    _ = run_in(project, "uv", "run", "basedpyright")
-
-
-def test_minimal_tests_pass_with_coverage(render: RenderFn, tmp_path: Path) -> None:
-    project = render(MINIMAL, tmp_path / "out")
-    result = run_in(project, "uv", "run", "pytest", "-m", "not property", "tests/unit")
-    # Not just "ran": require both a pass AND the coverage report, so the test can't
-    # pass on a collection-only run with the cov plugin silently inactive (a --no-cov
-    # run prints no "coverage:" header).
-    assert "passed" in result.stdout
-    assert "coverage:" in result.stdout
-
-
 def test_minimal_just_ci_green(render: RenderFn, tmp_path: Path) -> None:
     project = render(MINIMAL, tmp_path / "out")
-    _ = run_in(project, "just", "ci")
+    result = run_in(project, "just", "ci")
+    assert "passed" in result.stdout
+    assert "coverage:" in result.stdout
 
 
 def test_precommit_config_valid(render: RenderFn, tmp_path: Path) -> None:
@@ -441,13 +414,29 @@ def test_agents_outofband_items_are_separated(render: RenderFn, tmp_path: Path) 
 
 
 def test_audit_layer(render: RenderFn, tmp_path: Path) -> None:
-    on = render({**MINIMAL, "enable_dependency_audit": True}, tmp_path / "on")
+    on = render(
+        {**MINIMAL, "project_type": "application", "enable_dependency_audit": True},
+        tmp_path / "on",
+    )
+    _ = run_in(on, "uv", "add", "six==1.17.0")  # runtime-only, unlike ruff
+    stub_pip_audit(on)
     result = run_in(on, "just", "audit")
-    # Prove pip-audit actually executed (not a vacuous exit-0 on empty input).
-    assert "vulnerab" in (result.stdout + result.stderr).lower()
-    # The toggle also gates a pip-audit step in scan.yml (which exists here because
-    # enable_dependency_audit is in the file's name condition); prove it's present.
-    assert "pip-audit" in (on / ".github" / "workflows" / "scan.yml").read_text()
+    assert "six==1.17.0" in result.stdout.splitlines()
+    assert re.search(r"^ruff==\d+\.\d+\.\d+\b", result.stdout, re.MULTILINE)
+    assert not (on / "requirements-audit.txt").exists()
+
+    failed = run_in(on, "just", "audit", check=False, env={"TEST_AUDIT_STATUS": "1"})
+    assert failed.returncode != 0
+    assert "six==1.17.0" in failed.stdout.splitlines()
+
+    (on / "uv.lock").unlink()
+    missing_lock = run_in(on, "just", "audit", check=False)
+    assert missing_lock.returncode != 0
+    assert not missing_lock.stdout  # The auditor must not consume the previous export.
+
+    scan = (on / ".github" / "workflows" / "scan.yml").read_text()
+    assert "run: just audit" in scan
+    assert "extractions/setup-just@" in scan
     off = render(MINIMAL, tmp_path / "off")
     assert "audit:" not in (off / "justfile").read_text()
 
@@ -467,7 +456,9 @@ def test_pip_audit_step_absent_when_dependency_audit_off(render: RenderFn, tmp_p
     )
     scan = (off / ".github" / "workflows" / "scan.yml").read_text()
     assert "semgrep" in scan  # scan.yml really rendered (scanners on), not empty/missing
-    assert "pip-audit" not in scan
+    assert "run: just audit" not in scan
+    assert "extractions/setup-just@" not in scan
+    assert "semgrep" in scan
 
 
 def test_scanner_layer(render: RenderFn, tmp_path: Path) -> None:
@@ -480,7 +471,7 @@ def test_scanner_layer(render: RenderFn, tmp_path: Path) -> None:
     assert "gitleaks git ." in justfile
     assert "gitleaks dir" not in justfile
     # gitleaks is pinned in mise.toml only when the scanner layer ships (else dead config).
-    assert 'gitleaks = "8.30.1"' in (on / "mise.toml").read_text()
+    assert re.search(r'^gitleaks = "\d+\.\d+\.\d+"$', (on / "mise.toml").read_text(), re.MULTILINE)
     off = render(MINIMAL, tmp_path / "off")
     assert not (off / ".gitleaks.toml").exists()
     assert not (off / ".semgrep.yml").exists()
@@ -501,7 +492,7 @@ def test_scanner_steps_absent_when_scanners_off(render: RenderFn, tmp_path: Path
         tmp_path / "off",
     )
     scan = (off / ".github" / "workflows" / "scan.yml").read_text()
-    assert "pip-audit" in scan  # scan.yml really rendered (dependency-audit on), not empty
+    assert "run: just audit" in scan
     assert "semgrep" not in scan
     assert "gitleaks" not in scan
     # Full history is a scanners-only need; without gitleaks the checkout stays shallow.
@@ -855,38 +846,6 @@ def test_application_runs(render: RenderFn, tmp_path: Path) -> None:
     )
 
 
-def test_all_toggles_on_passes_full_gate(render: RenderFn, tmp_path: Path) -> None:
-    """Every guardrail layer ON: the generated project passes its own pre-commit + `just ci`.
-
-    Closes the toggle-ON gate-coverage gap — `test_precommit_config_valid` only exercises MINIMAL,
-    and the per-layer tests run sub-recipes that skip whole-tree hooks (e.g. end-of-file-fixer).
-    """
-    full = {
-        **MINIMAL,
-        "enable_property_tests": True,
-        "enable_mutation_tests": True,
-        "enable_policy_tests": True,
-        "enable_scanners": True,
-        "enable_dependency_audit": True,
-        "enable_renovate": True,
-        "enable_sha_pin_policy": True,
-        "enable_changelog": True,
-    }
-    project = render(full, tmp_path / "out")
-
-    # Stage everything so the generated project's own pre-commit sees every rendered file.
-    _ = run_in(project, "git", "add", "-A")
-    precommit = run_in(project, "uv", "run", "pre-commit", "run", "--all-files", check=False)
-    assert precommit.returncode == 0, (
-        f"pre-commit failed on the all-toggles-ON render:\n{precommit.stdout}\n{precommit.stderr}"
-    )
-
-    gate = run_in(project, "just", "ci", check=False)
-    assert gate.returncode == 0, (
-        f"`just ci` failed on the all-toggles-ON render:\n{gate.stdout}\n{gate.stderr}"
-    )
-
-
 def test_curated_ruleset(render: RenderFn, tmp_path: Path) -> None:
     project = render({**MINIMAL, "ruff_ruleset": "curated"}, tmp_path / "out")
     pyproject = (project / "pyproject.toml").read_text()
@@ -898,9 +857,6 @@ def test_curated_ruleset(render: RenderFn, tmp_path: Path) -> None:
     # Same for the mccabe block: max-complexity only governs C901 (C90 prefix), which curated
     # does not select, so it must not render as dead config there either.
     assert "[tool.ruff.lint.mccabe]" not in pyproject
-    _ = run_in(project, "uv", "run", "ruff", "check", ".")
-    # curated is the only MATRIX combo not otherwise run through a full `just ci`
-    # (test_matrix runs only the fast subset); close that gap on the rendered project here.
     _ = run_in(project, "just", "ci")
     # ...and it IS present on the `all` path, where the D rules are active.
     allp = render(MINIMAL, tmp_path / "all")
@@ -972,16 +928,16 @@ def test_tool_version_pins_have_no_drift(
             for v in cast("list[str]", re.findall(r"\d+\.\d+\.\d+", line))
         }
 
-    # semgrep: local recipe vs CI step (single shared pin).
-    assert len(_versions_near("semgrep", justfile, scan)) == 1
     # gitleaks: CI installs it from the mise.toml pin (the single, Renovate-managed source),
     # so scan.yml must carry no hardcoded version/download for the local pin to drift against.
     assert "releases/download" not in scan
     assert "mise exec -- gitleaks" in scan
-    # zizmor: the maintainer's own workflow audit vs the rendered scan.yml step must agree.
-    # (pip-audit is intentionally NOT cross-checked: scan.yml pins `uvx pip-audit@X.Y.Z` while
-    # pyproject's dev group floors `pip-audit>=X.Y` — different mechanisms, not one shared pin.)
     maintainer_ci = (template_root / ".github" / "workflows" / "test-template.yml").read_text()
+    maintainer_just = (template_root / "justfile").read_text()
+    semgrep = _versions_near("semgrep", justfile)
+    assert len(semgrep) == 1
+    for config in (scan, maintainer_ci, maintainer_just):
+        assert _versions_near("semgrep", config) == semgrep
     assert len(_versions_near("zizmor", maintainer_ci, scan)) == 1
     # uv tool: mise pin vs every setup-uv `version:` across the workflows.
     uv_versions = set(re.findall(r'uv = "(\d+\.\d+\.\d+)"', mise))
@@ -1011,23 +967,14 @@ def test_license_rendering(render: RenderFn, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("project_type", ["library", "application"])
 def test_full_combo_gate_green(render: RenderFn, tmp_path: Path, project_type: str) -> None:
-    """The gold-standard check: a fully-loaded project is green on `just ci` (both types).
-
-    Parametrizing project_type closes the matrix gap where application + every guardrail layer
-    was never exercised through a full `just ci` (FULL hardcoded library).
-    """
+    """Both fully layered project types pass their generated gates."""
     project = render({**FULL, "project_type": project_type}, tmp_path / project_type)
+    if project_type == "library":
+        # Hooks only inspect files Git knows about.
+        _ = run_in(project, "git", "add", "-A")
+        _ = run_in(project, "uv", "run", "pre-commit", "run", "--all-files")
+    stub_pip_audit(project)
     _ = run_in(project, "just", "ci")
-
-
-@pytest.mark.parametrize("name", list(MATRIX))
-def test_matrix(render: RenderFn, tmp_path: Path, name: str) -> None:
-    project = render(MATRIX[name], tmp_path / name)
-    # Fast subset for every combo; the full `just ci` is exercised by test_full_combo_gate_green
-    # (minimal/full/app/app-full) and by test_curated_ruleset (curated).
-    _ = run_in(project, "just", "fmt-check")
-    _ = run_in(project, "just", "lint")
-    _ = run_in(project, "just", "typecheck")
 
 
 def test_typecheck_mode_is_recommended(render: RenderFn, tmp_path: Path) -> None:

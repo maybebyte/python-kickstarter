@@ -63,10 +63,9 @@ scan:
     gitleaks git . --redact --exit-code 1
 
 # Dependency vulnerability audit: pip-audit over the FULL locked graph.
-# `--no-dev` is dropped (unlike the template): package=false puts every dep in the
-# dev group, so the template's --no-dev would export 0 packages and pass vacuously.
-# Chained into `just ci` (mirrors the template) and independently enforced in CI by the `scan` job's pip-audit step.
+# `--all-groups` includes tooling; this repo's runtime-only export is empty.
+# Run by `just ci` locally and the scan job in CI.
 audit:
-    uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
+    uv export --locked --all-groups --no-emit-project --no-hashes -o requirements-audit.txt
     uvx pip-audit@2.10.1 -r requirements-audit.txt
     rm -f requirements-audit.txt

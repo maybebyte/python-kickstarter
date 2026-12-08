@@ -100,10 +100,6 @@ jobs:
         with:
           version: "0.11.23"
           enable-cache: true
-      - name: pip-audit
-        run: |
-          uv export --frozen --no-emit-project --no-hashes -o requirements-audit.txt
-          uvx pip-audit@2.10.1 -r requirements-audit.txt
       - name: semgrep
         run: uvx semgrep@1.167.0 scan --config .semgrep.yml --metrics=off --error .
       # gitleaks is installed from the mise.toml pin (single source of truth);
@@ -114,7 +110,9 @@ jobs:
         with:
           install: false
           persist_github_token: true
+      - name: Install scan tools
+        run: mise install just gitleaks
+      - name: pip-audit
+        run: mise exec -- just audit
       - name: gitleaks
-        run: |
-          mise install gitleaks
-          mise exec -- gitleaks git . --redact --exit-code 1
+        run: mise exec -- gitleaks git . --redact --exit-code 1
