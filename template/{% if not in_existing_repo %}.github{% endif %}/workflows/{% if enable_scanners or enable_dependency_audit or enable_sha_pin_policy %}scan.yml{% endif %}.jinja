@@ -33,10 +33,9 @@ jobs:
         run: uvx zizmor@1.26.1 --persona=regular .
 {%- endif %}
 {%- if enable_dependency_audit %}
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
       - name: pip-audit
-        run: |
-          uv export --frozen --no-emit-project --no-dev --no-hashes -o requirements-audit.txt
-          uvx pip-audit@2.10.1 -r requirements-audit.txt
+        run: just audit
 {%- endif %}
 {%- if enable_scanners %}
       - name: semgrep

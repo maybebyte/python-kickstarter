@@ -34,8 +34,8 @@ policy:
     uv run pytest --no-cov tests/policy
 {% endif %}{% if enable_dependency_audit %}
 audit:
-    uv export --frozen --no-emit-project --no-dev --no-hashes -o requirements-audit.txt
-    uv run pip-audit -r requirements-audit.txt
+    uv export --locked --all-groups --no-emit-project --no-hashes -o requirements-audit.txt
+    uv run --locked pip-audit -r requirements-audit.txt
     rm -f requirements-audit.txt
 {% endif %}{% if enable_mutation_tests %}
 # Slow / out-of-band (also runs in CI on its own cron, non-gating).

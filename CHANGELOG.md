@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump the generated project's ruff to `>=0.17,<0.18` (and the shipped `ruff-pre-commit`
   hook to v0.17.1). Under `ruff_ruleset = "all"`, ignore `CPY001`, which ruff 0.17 stabilised
   and would otherwise demand a copyright header in every file.
+- Audit locked development dependencies as well as runtime dependencies. The generated scan
+  workflow now runs the same `just audit` recipe as local development.
 
 ## [0.2.0] - 2026-09-02
 

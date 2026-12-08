@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import copier
 import pytest
 
-from tests.conftest import without_interpreter_pins
+from tests.conftest import stub_pip_audit, without_interpreter_pins
 from tests.test_generation import FULL, MINIMAL
 
 if TYPE_CHECKING:
@@ -132,6 +132,8 @@ def test_update_across_versions_has_no_conflicts(
         assert not semgrep.exists()
 
     # (d) the updated project is still green on its full gate.
+    if data["enable_dependency_audit"]:
+        stub_pip_audit(dst)
     ci = subprocess.run(["just", "ci"], cwd=dst, capture_output=True, text=True, check=False)
     assert ci.returncode == 0, ci.stdout + ci.stderr
 

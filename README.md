@@ -51,7 +51,7 @@ All toggles default to `true` — every guardrail layer ships unless you opt out
 | `enable_mutation_tests` | mutmut mutation suite (`just mutate`) |
 | `enable_policy_tests` | stdlib policy assertions (`just policy`) |
 | `enable_scanners` | Semgrep + gitleaks scan recipe (`just scan`) |
-| `enable_dependency_audit` | pip-audit recipe (`just audit`) |
+| `enable_dependency_audit` | pip-audit (`just audit`) over locked runtime and development dependencies |
 | `enable_renovate` | Renovate bot config |
 | `enable_sha_pin_policy` | zizmor workflow audit in CI, plus a CI policy test asserting all Action SHAs are pinned — the policy test requires `enable_policy_tests` (only the zizmor audit ships otherwise) |
 | `enable_changelog` | `CHANGELOG.md` plus a PR-only `changelog.yml` check: a PR that touches `src/` or `pyproject.toml` must also add a line to `CHANGELOG.md`, or carry the `skip-changelog` label |

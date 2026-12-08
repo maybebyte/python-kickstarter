@@ -139,6 +139,16 @@ def render(template_root: Path) -> RenderFn:
     return _render
 
 
+def stub_pip_audit(project: Path) -> None:
+    """Echo the actual audit input instead of consulting live advisories in tests."""
+    auditor = project / ".venv" / "bin" / "pip-audit"
+    auditor.unlink()  # Replace the entry point only in this disposable POSIX venv.
+    _ = auditor.write_text(
+        '#!/bin/sh\nset -eu\n[ "$1" = -r ]\ncat "$2"\nexit "${TEST_AUDIT_STATUS:-0}"\n'
+    )
+    auditor.chmod(0o755)
+
+
 def run_in(
     project: Path, *args: str, check: bool = True, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
